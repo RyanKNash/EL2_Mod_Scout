@@ -1,0 +1,9 @@
+E:\mods\EL2\StatScout\bin\Release\net472\EL2UnitProbe.dll
+E:\mods\EL2\StatScout\bin\Release\net472\EL2UnitProbe.pdb
+E:\mods\EL2\StatScout\obj\Release\net472\EL2UnitProbe.csproj.AssemblyReference.cache
+E:\mods\EL2\StatScout\obj\Release\net472\EL2UnitProbe.GeneratedMSBuildEditorConfig.editorconfig
+E:\mods\EL2\StatScout\obj\Release\net472\EL2UnitProbe.AssemblyInfoInputs.cache
+E:\mods\EL2\StatScout\obj\Release\net472\EL2UnitProbe.AssemblyInfo.cs
+E:\mods\EL2\StatScout\obj\Release\net472\EL2UnitProbe.csproj.CoreCompileInputs.cache
+E:\mods\EL2\StatScout\obj\Release\net472\EL2UnitProbe.dll
+E:\mods\EL2\StatScout\obj\Release\net472\EL2UnitProbe.pdb
