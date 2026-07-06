@@ -12,17 +12,16 @@ namespace EL2UnitProbe
 		{
 			"Movement",
 			"Move",
+			"Speed",
+			"Action",
+			"Point",
+			"Current",
+			"Max",
+			"Tile",
+			"Position",
 			"Health",
 			"Hit",
-			"HP",
-			"Life",
-			"Damage",
-			"Wound",
-			"Max",
-			"Current",
-			"Stock",
-			"Action",
-			"ActionPoint"
+			"Life"
 		};
 
 		public static void DumpObjectFilteredOnce(string label, object obj)
@@ -108,6 +107,28 @@ namespace EL2UnitProbe
 			}
 		}
 
+		public static void DumpKnownMembers(string label, object obj, IEnumerable<string> memberNames)
+		{
+			if (obj == null || memberNames == null)
+			{
+				return;
+			}
+
+			foreach (string memberName in memberNames)
+			{
+				if (string.IsNullOrEmpty(memberName))
+				{
+					continue;
+				}
+
+				object value = TryGetMemberValue(obj, memberName);
+				if (value != null)
+				{
+					ModLog.Debug(label + "." + memberName + " = " + SafeToString(value));
+				}
+			}
+		}
+
 		public static object TryGetMemberValue(object obj, string name)
 		{
 			if (obj == null || string.IsNullOrEmpty(name))
@@ -188,6 +209,17 @@ namespace EL2UnitProbe
 			string name = type.FullName ?? type.Name;
 			return name.IndexOf("Army", StringComparison.OrdinalIgnoreCase) >= 0
 				|| name.IndexOf("Unit", StringComparison.OrdinalIgnoreCase) >= 0;
+		}
+
+		public static bool TypeNameContainsArmy(Type type)
+		{
+			if (type == null)
+			{
+				return false;
+			}
+
+			string name = type.FullName ?? type.Name;
+			return name.IndexOf("Army", StringComparison.OrdinalIgnoreCase) >= 0;
 		}
 
 		private static IEnumerable<FieldInfo> GetAllFields(Type type)
