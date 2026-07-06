@@ -7,6 +7,7 @@ namespace EL2UnitProbe
 {
 	public static class ReflectionDump
 	{
+		private const bool DEBUG_DEEP_DUMP = false;
 		private static readonly HashSet<Type> DumpedTypes = new HashSet<Type>();
 		private static readonly string[] InterestingNameParts =
 		{
@@ -124,7 +125,7 @@ namespace EL2UnitProbe
 				object value = TryGetMemberValue(obj, memberName);
 				if (value != null)
 				{
-					ModLog.Debug(label + "." + memberName + " = " + SafeToString(value));
+					ModLog.Debug(label + "." + memberName + " = " + ReadSimulationPropertyValue(value));
 				}
 			}
 		}
@@ -139,7 +140,7 @@ namespace EL2UnitProbe
 			Type type = obj.GetType();
 			foreach (FieldInfo field in GetAllFields(type))
 			{
-				if (!field.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+				if (!MemberNameMatches(field.Name, name))
 				{
 					continue;
 				}
@@ -156,7 +157,7 @@ namespace EL2UnitProbe
 
 			foreach (PropertyInfo property in GetAllProperties(type))
 			{
-				if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || property.GetIndexParameters().Length != 0)
+				if (!MemberNameMatches(property.Name, name) || property.GetIndexParameters().Length != 0)
 				{
 					continue;
 				}
@@ -173,6 +174,163 @@ namespace EL2UnitProbe
 			}
 
 			return null;
+		}
+
+		public static string ReadSimulationPropertyValue(object propertyObj)
+		{
+			if (propertyObj == null)
+			{
+				return null;
+			}
+
+			if (DEBUG_DEEP_DUMP && ModLog.DebugEnabled && IsSimulationPropertyType(propertyObj.GetType()))
+			{
+				DumpObjectFilteredOnce("Simulation property internals", propertyObj);
+			}
+
+			string[] memberNames =
+			{
+				"Value",
+				"CurrentValue",
+				"BaseValue",
+				"FinalValue"
+			};
+
+			foreach (string memberName in memberNames)
+			{
+				object value = TryGetMemberValue(propertyObj, memberName);
+				if (value != null)
+				{
+					return SafeToString(value);
+				}
+			}
+
+			string[] methodNames =
+			{
+				"GetValue",
+				"ToFixedPoint"
+			};
+
+			foreach (string methodName in methodNames)
+			{
+				object value = TryInvokeParameterlessMethod(propertyObj, methodName);
+				if (value != null)
+				{
+					return SafeToString(value);
+				}
+			}
+
+			return SafeToString(propertyObj);
+		}
+
+		public static MemberReadResult TryGetMemberValueDetailed(object obj, string name)
+		{
+			if (obj == null || string.IsNullOrEmpty(name))
+			{
+				return null;
+			}
+
+			Type type = obj.GetType();
+			foreach (FieldInfo field in GetAllFields(type))
+			{
+				if (!MemberNameMatches(field.Name, name))
+				{
+					continue;
+				}
+
+				try
+				{
+					return new MemberReadResult
+					{
+						MemberName = field.Name,
+						DeclaringTypeName = field.DeclaringType == null ? "<unknown>" : field.DeclaringType.FullName,
+						MemberTypeName = FormatType(field.FieldType),
+						Value = field.GetValue(obj),
+						WritableField = !field.IsInitOnly && !field.IsLiteral,
+						WritableProperty = false
+					};
+				}
+				catch
+				{
+					return null;
+				}
+			}
+
+			foreach (PropertyInfo property in GetAllProperties(type))
+			{
+				if (!MemberNameMatches(property.Name, name) || property.GetIndexParameters().Length != 0)
+				{
+					continue;
+				}
+
+				try
+				{
+					MethodInfo getter = property.GetGetMethod(true);
+					MethodInfo setter = property.GetSetMethod(true);
+					return new MemberReadResult
+					{
+						MemberName = property.Name,
+						DeclaringTypeName = property.DeclaringType == null ? "<unknown>" : property.DeclaringType.FullName,
+						MemberTypeName = FormatType(property.PropertyType),
+						Value = getter == null ? null : getter.Invoke(obj, null),
+						WritableField = false,
+						WritableProperty = setter != null
+					};
+				}
+				catch
+				{
+					return null;
+				}
+			}
+
+			return null;
+		}
+
+		public static SimulationPropertyRawInfo TrySetOrReadSimulationPropertyRaw(object propertyObj)
+		{
+			SimulationPropertyRawInfo info = new SimulationPropertyRawInfo();
+			if (propertyObj == null)
+			{
+				return info;
+			}
+
+			Type type = propertyObj.GetType();
+			string typeName = type.FullName ?? type.Name;
+			info.TypeName = typeName;
+			info.IsProperty = typeName.IndexOf("Amplitude.Framework.Simulation.Property", StringComparison.OrdinalIgnoreCase) >= 0
+				|| typeName.EndsWith(".Property", StringComparison.OrdinalIgnoreCase)
+				|| typeName.IndexOf("Property`", StringComparison.OrdinalIgnoreCase) >= 0;
+			info.IsEditableProperty = typeName.IndexOf("EditableProperty", StringComparison.OrdinalIgnoreCase) >= 0;
+
+			MemberReadResult raw = TryGetMemberValueDetailed(propertyObj, "FixedPointRawValue");
+			if (raw != null)
+			{
+				info.FixedPointRawValue = SafeToString(raw.Value);
+				info.WritableField = raw.WritableField;
+				info.WritableProperty = raw.WritableProperty;
+			}
+
+			return info;
+		}
+
+		public sealed class MemberReadResult
+		{
+			public string MemberName;
+			public string DeclaringTypeName;
+			public string MemberTypeName;
+			public object Value;
+			public bool WritableField;
+			public bool WritableProperty;
+		}
+
+		public sealed class SimulationPropertyRawInfo
+		{
+			public string TypeName;
+			public string FixedPointRawValue;
+			public bool WritableField;
+			public bool WritableProperty;
+			public bool IsProperty;
+			public bool IsEditableProperty;
 		}
 
 		public static string SafeToString(object obj)
@@ -220,6 +378,47 @@ namespace EL2UnitProbe
 
 			string name = type.FullName ?? type.Name;
 			return name.IndexOf("Army", StringComparison.OrdinalIgnoreCase) >= 0;
+		}
+
+		private static object TryInvokeParameterlessMethod(object obj, string methodName)
+		{
+			if (obj == null || string.IsNullOrEmpty(methodName))
+			{
+				return null;
+			}
+
+			try
+			{
+				MethodInfo method = obj.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
+				return method == null ? null : method.Invoke(obj, null);
+			}
+			catch
+			{
+				return null;
+			}
+		}
+
+		private static bool IsSimulationPropertyType(Type type)
+		{
+			if (type == null)
+			{
+				return false;
+			}
+
+			string name = type.FullName ?? type.Name;
+			return name.IndexOf("Amplitude.Framework.Simulation.Property", StringComparison.OrdinalIgnoreCase) >= 0
+				|| name.IndexOf("EditableProperty", StringComparison.OrdinalIgnoreCase) >= 0;
+		}
+
+		private static bool MemberNameMatches(string actualName, string requestedName)
+		{
+			if (string.IsNullOrEmpty(actualName) || string.IsNullOrEmpty(requestedName))
+			{
+				return false;
+			}
+
+			return actualName.Equals(requestedName, StringComparison.OrdinalIgnoreCase)
+				|| actualName.EndsWith("." + requestedName, StringComparison.OrdinalIgnoreCase);
 		}
 
 		private static IEnumerable<FieldInfo> GetAllFields(Type type)
